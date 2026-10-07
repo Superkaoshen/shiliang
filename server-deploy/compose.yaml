@@ -1,0 +1,42 @@
+services:
+  vectorizer:
+    build: .
+    image: vectorizer-server:local
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
+    environment:
+      ADMIN_USER: "${ADMIN_USER:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?请先执行 bash setup.sh}"
+      API_KEY: "${API_KEY:?请先执行 bash setup.sh}"
+      TZ: Asia/Shanghai
+    volumes:
+      - "${DATA_PATH:-./data}:/data"
+    shm_size: 2gb
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  cloudflared:
+    image: cloudflare/cloudflared:2026.9.3
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}"
+    depends_on:
+      vectorizer:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

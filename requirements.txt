@@ -1,0 +1,6 @@
+flask
+flask-cors
+DrissionPage
+requests
+oss2
+Pillow

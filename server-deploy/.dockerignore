@@ -1,0 +1,6 @@
+.env
+data
+*.zip
+__pycache__
+tests
+*.log

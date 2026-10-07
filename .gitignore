@@ -1,0 +1,43 @@
+# Python 环境与缓存
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.manager-venv/
+.pytest_cache/
+*.egg-info/
+
+# 本机配置、账号与运行数据
+.env
+.env.*
+!.env.example
+config.ini
+*.bak
+manager_settings.json
+manager_runtime.json
+manager_*.yml
+.manager.lock
+.manager-qa/
+.claude/
+chrome-data*/
+profiles/
+data/
+temp/
+manager_logs/
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.log.*
+
+# 构建产物和下载的二进制文件
+build/
+dist/
+*.exe
+*.zip
+
+# 编辑器和系统临时文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

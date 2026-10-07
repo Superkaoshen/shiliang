@@ -1,0 +1,22 @@
+{
+  "container_startup": "passed",
+  "admin_auth_and_csrf": "passed",
+  "api_auth": "passed",
+  "linux_six_workers": "passed",
+  "three_chromium_profiles": "passed",
+  "queue_and_circuit_restart_recovery": "passed",
+  "novnc_authenticated_websocket": "passed",
+  "real_website_conversion": "not tested; all test accounts were fused",
+  "verified_date": "2026-09-30",
+  "server_unit_tests_windows": 18,
+  "server_unit_tests_linux": 18,
+  "unit_tests_result": "passed",
+  "linux_docker_build": "passed",
+  "nginx_config": "passed",
+  "shell_syntax": "passed",
+  "authenticated_gui_visual": "passed",
+  "runtime_source_matches_tested_image": true,
+  "no_real_accounts_or_credentials_in_bundle": true,
+  "cloudflare_public_route": "requires user deployment configuration",
+  "oss_real_credentials": "requires user deployment configuration"
+}
