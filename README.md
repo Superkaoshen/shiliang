@@ -36,6 +36,30 @@ docker compose up -d --build
 
 初始化脚本会生成管理密码和 API 密钥。默认管理入口为服务器本机 `127.0.0.1:8080`；访问方式、账号配置、OSS 和 HTTPS 部署见 [服务器部署说明](server-deploy/部署说明.md)。
 
+### GitHub Actions 构建
+
+[Build server](https://github.com/Superkaoshen/shiliang/actions/workflows/build-server.yml) 在服务器相关代码推送到 `main`、提交 Pull Request 或手动点击 **Run workflow** 时运行：构建 Linux amd64 镜像，在镜像内执行服务器测试，再检查容器健康、管理和远程桌面鉴权、Chromium 启动。
+
+`main` 构建通过后使用仓库自带的 `GITHUB_TOKEN` 发布镜像，无需额外配置构建密钥：
+
+- 最新镜像：`ghcr.io/superkaoshen/shiliang:latest`
+- 固定版本：`ghcr.io/superkaoshen/shiliang:sha-<完整提交 SHA>`
+- 部署文件：在运行页的 **Artifacts → vectorizer-server-deploy** 下载 ZIP。
+
+Pull Request 只构建和测试，不发布镜像。GHCR 包首次创建后可能为私有；匿名拉取需要包所有者在包设置中将其设为 Public，否则先使用有 `read:packages` 权限的凭据登录 GHCR。
+
+服务器解压部署包进入 `vectorizer-server` 目录，或克隆仓库进入 `server-deploy`，执行：
+
+```bash
+bash setup.sh
+# 在 .env 中添加此项；已有时修改原有值。
+echo 'VECTORIZER_IMAGE=ghcr.io/superkaoshen/shiliang:latest' >> .env
+docker compose pull vectorizer
+docker compose up -d --no-build
+```
+
+后续更新同样执行 `pull` 和 `up -d --no-build`，保留 `.env` 与 `data/`。正式部署可将 `latest` 替换为固定版本标签。构建检查不包含真实账号的图片转换或 OSS 上传。
+
 ## 项目结构
 
 | 路径 | 用途 |

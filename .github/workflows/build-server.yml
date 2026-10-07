@@ -1,0 +1,102 @@
+name: Build server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-server.yml
+      - .github/scripts/smoke-server.sh
+      - server-deploy/**
+      - vectorizer_server.py
+      - account_pool.py
+      - manager_core.py
+      - build_server_bundle.py
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/build-server.yml
+      - .github/scripts/smoke-server.sh
+      - server-deploy/**
+      - vectorizer_server.py
+      - account_pool.py
+      - manager_core.py
+      - build_server_bundle.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare deployment bundle
+        run: |
+          python3 build_server_bundle.py
+          for script in server-deploy/*.sh; do bash -n "$script"; done
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build Linux image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server-deploy
+          platforms: linux/amd64
+          load: true
+          tags: vectorizer-server:ci
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run server unit tests in image
+        run: |
+          docker run --rm --entrypoint python \
+            -v "$PWD/server-deploy/tests:/tests:ro" \
+            vectorizer-server:ci -m unittest discover -s /tests -v
+
+      - name: Check container startup and authentication
+        run: bash .github/scripts/smoke-server.sh vectorizer-server:ci
+
+      - name: Upload deployment bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: vectorizer-server-deploy
+          path: Vectorizer服务器部署包.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish tested image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          docker tag vectorizer-server:ci "$IMAGE:sha-$GITHUB_SHA"
+          docker tag vectorizer-server:ci "$IMAGE:latest"
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+          {
+            echo '### 服务器镜像构建完成'
+            echo "镜像：\`$IMAGE:latest\`"
+            echo "固定版本：\`$IMAGE:sha-$GITHUB_SHA\`"
+            echo '平台：linux/amd64；服务器单元测试和容器启动、鉴权检查已通过。'
+            echo '部署 ZIP 可从本次运行的 Artifacts 下载；真实网站转换需在部署后配置账号验证。'
+          } >> "$GITHUB_STEP_SUMMARY"

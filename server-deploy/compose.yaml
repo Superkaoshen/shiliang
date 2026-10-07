@@ -1,7 +1,7 @@
 services:
   vectorizer:
     build: .
-    image: vectorizer-server:local
+    image: "${VECTORIZER_IMAGE:-vectorizer-server:local}"
     restart: unless-stopped
     ports:
       - "${BIND_IP:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
