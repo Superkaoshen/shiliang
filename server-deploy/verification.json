@@ -15,8 +15,23 @@
   "nginx_config": "passed",
   "shell_syntax": "passed",
   "authenticated_gui_visual": "passed",
-  "runtime_source_matches_tested_image": true,
+  "runtime_source_matches_tested_image": false,
   "no_real_accounts_or_credentials_in_bundle": true,
   "cloudflare_public_route": "requires user deployment configuration",
-  "oss_real_credentials": "requires user deployment configuration"
+  "oss_real_credentials": "requires user deployment configuration",
+  "upload_page_fix": {
+    "date": "2026-10-23",
+    "regression_tests": 53,
+    "isolated_chrome_file_input": "passed; one change event",
+    "shared_upload_call_sites": 3,
+    "real_website_conversion": "not tested after fix"
+  },
+  "note": "Container checks describe the earlier build; rebuild Docker image to include the upload-page and single-account fixes.",
+  "single_account_fix": {
+    "date": "2026-10-23",
+    "regression_tests": 56,
+    "server_unit_tests_windows": 18,
+    "windows_exe_smoke": "passed",
+    "real_website_conversion": "not tested after fix"
+  }
 }

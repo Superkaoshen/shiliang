@@ -70,6 +70,7 @@ class ServerTests(unittest.TestCase):
     def test_fused_account_reset_preserves_task_files(self):
         from account_pool import AccountHealth
         account = self.add_account()
+        self.runtime.store.save_account('b@example.com', 'test-only')
         health = AccountHealth(self.root / 'account_health.sqlite3')
         health.trip(account['key'], 'login failed')
         self.assertTrue(self.runtime.store.accounts()[0]['circuit_open'])

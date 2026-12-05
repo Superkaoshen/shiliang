@@ -99,7 +99,9 @@ class Runtime:
             accounts = load_accounts(self.store.read())
             if account_id is not None and not any(a.id == account_id for a in accounts):
                 raise ValueError('账号不存在')
-            health = AccountHealth(self.root / 'account_health.sqlite3').snapshot()
+            account_health = AccountHealth(self.root / 'account_health.sqlite3')
+            account_health.recover_single_account(a.key for a in accounts if a.enabled)
+            health = account_health.snapshot()
             for account in accounts:
                 if account_id is not None:
                     if account.id != account_id:

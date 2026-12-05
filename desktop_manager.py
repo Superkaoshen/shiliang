@@ -160,7 +160,7 @@ def run_gui(root, smoke=False):
 
         def build_accounts(self):
             page = self.pages["账号管理"]
-            self.heading(page, "账号管理", "每个邮箱对应 3 个浏览器，任务按可用账号轮询；任一浏览器最终失败会熔断整个账号。修改后重启 API。")
+            self.heading(page, "账号管理", "每账号 3 个浏览器；仅一个启用账号时不熔断，失败任务结束后继续接单。多账号失败时熔断并切换。修改后重启 API。")
             actions = ttk.Frame(page)
             actions.pack(fill="x", pady=(0, 15))
             self.button(actions, "添加账号", lambda: self.account_dialog(), True).pack(side="left", padx=(0, 8))

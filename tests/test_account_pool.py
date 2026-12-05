@@ -77,6 +77,30 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(self.pool.get_for('B2').taskid, 2)
         self.pool.task_done('B2')
 
+    def test_single_account_never_trips_and_next_browser_accepts(self):
+        pool = AccountQueue(self.channels[:3], self.health)
+        pool.put(self.task(101))
+        task = pool.get_for('A1')
+        self.assertFalse(pool.trip('A1', '登录失败', task=task))
+        self.assertFalse(pool.trip('A2', '空闲失败'))
+        pool.finish(task)
+        pool.task_done('A1')
+        pool.put(self.task(102))
+        self.assertEqual(pool.get_for('A2').taskid, 102)
+        pool.task_done('A2')
+        self.assertEqual(self.health.snapshot(), {})
+
+    def test_single_account_recovers_persisted_circuit_and_attempt(self):
+        self.health.trip('A', '旧版失败', generation=0, taskid=101)
+        pool = AccountQueue(self.channels[:3], self.health)
+        pool.put(self.task(101))
+        task = pool.get_for('A1')
+        self.assertEqual(task.account_generation, 1)
+        self.assertFalse(pool.account_state('A')['is_open'])
+        pool.task_done('A1')
+        AccountQueue(self.channels[:3], self.health)
+        self.assertEqual(self.health.snapshot()['A']['generation'], 1)
+
     def test_all_accounts_open_keeps_queue_until_manual_reset(self):
         task = self.task(1)
         self.pool.put(task)
@@ -183,6 +207,27 @@ class ProcessorTests(unittest.TestCase):
         self.assertEqual(len({w.browser_port for w in workers}), 6)
         self.assertEqual(len({w.temp_folder for w in workers}), 6)
         self.assertEqual([w.account_id for w in workers], ['account_1'] * 3 + ['account_2'] * 3)
+
+    def test_single_enabled_account_failure_finishes_without_requeue(self):
+        parser = self.store.read()
+        parser.set('channel:account_2', 'enabled', 'false')
+        self.store.write(parser)
+        key = load_accounts(parser)[0].key
+        self.processor.account_health.trip(key, '旧版熔断')
+        self.assertFalse(self.store.accounts()[0]['circuit_open'])
+        with patch.object(threading.Thread, 'start'):
+            self.processor = server.VectorizerProcessor(str(self.store.path))
+        task, worker = self.add_and_claim()
+        task.account_failure = True
+        self.assertFalse(self.processor._finish_task(task, -1, '登录失败', worker))
+        self.processor.tasks_queue.task_done(worker.channel_id)
+        self.assertEqual(self.processor.tasks_queue.qsize(), 0)
+        self.assertEqual(self.processor.task_store.get(task.taskid)['status'], 'failed')
+        self.assertFalse(worker.get_status()['circuit_open'])
+        self.assertEqual(self.processor.get_status()['circuit_open_accounts'], 0)
+        next_task, next_worker = self.add_and_claim(1)
+        self.assertNotEqual(next_task.taskid, task.taskid)
+        self.processor.tasks_queue.task_done(next_worker.channel_id)
 
     def test_failed_task_switches_account_and_keeps_original_id(self):
         processor = self.processor

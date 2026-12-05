@@ -132,6 +132,14 @@ class AccountHealth:
             connection.execute("INSERT OR IGNORE INTO circuits(account_key) VALUES (?)", (key,))
             connection.execute("UPDATE circuits SET is_open=0, generation=generation+1, reason='', opened_at=NULL WHERE account_key=?", (key,))
 
+    def recover_single_account(self, keys):
+        """单账号启动时解除历史熔断，更新代次以允许旧排队任务恢复。"""
+        keys = set(keys)
+        if len(keys) == 1:
+            key = next(iter(keys))
+            with self.connect() as connection:
+                connection.execute("UPDATE circuits SET is_open=0, generation=generation+1, reason='', opened_at=NULL WHERE account_key=? AND is_open=1", (key,))
+
     def failed_attempts(self, taskid):
         with self.connect() as connection:
             return {(r["account_key"], r["generation"]) for r in connection.execute(
@@ -153,6 +161,8 @@ class AccountQueue:
             self.accounts.setdefault(channel.account_key, []).append(channel.channel_id)
             self.channel_accounts[channel.channel_id] = channel.account_key
         self.order = list(self.accounts)
+        self.circuit_enabled = len(self.order) > 1
+        self.health.recover_single_account(self.order)
         self.cursor = 0
         self.browser_cursor = {key: 0 for key in self.order}
         self.pending = deque()
@@ -198,7 +208,7 @@ class AccountQueue:
                 key = self.order[index]
                 state = self.circuits.get(key, {})
                 generation = state.get("generation", 0)
-                if state.get("is_open") or (key, generation) in failures:
+                if self.circuit_enabled and (state.get("is_open") or (key, generation) in failures):
                     continue
                 channels = self.accounts[key]
                 for offset in range(len(channels)):
@@ -247,6 +257,8 @@ class AccountQueue:
 
     def trip(self, channel, reason, task=None, generation=None):
         with self.condition:
+            if not self.circuit_enabled:
+                return False
             key = self.channel_accounts[channel]
             if task is not None:
                 generation = task.account_generation

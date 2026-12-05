@@ -122,13 +122,15 @@ class ConfigStore:
 
     def accounts(self):
         parser = self.read()
+        accounts = load_accounts(parser)
+        circuit_enabled = sum(a.enabled for a in accounts) > 1
         health_path = self.root / "account_health.sqlite3"
         health = AccountHealth(health_path).snapshot() if health_path.exists() else {}
         return [{"id": a.id, "key": a.key, "email": a.email, "enabled": a.enabled,
                  "port": a.ports[0], "ports": a.ports, "browser_count": BROWSERS_PER_ACCOUNT,
-                 "password_set": bool(a.password), "circuit_open": bool(health.get(a.key, {}).get("is_open")),
-                 "circuit_reason": health.get(a.key, {}).get("reason", "")}
-                for a in load_accounts(parser)]
+                 "password_set": bool(a.password), "circuit_open": circuit_enabled and bool(health.get(a.key, {}).get("is_open")),
+                 "circuit_reason": health.get(a.key, {}).get("reason", "") if circuit_enabled else ""}
+                for a in accounts]
 
     def reset_account(self, account_id):
         account = next((a for a in load_accounts(self.read()) if a.id == account_id), None)

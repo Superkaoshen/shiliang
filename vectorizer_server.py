@@ -884,6 +884,9 @@ class VectorizerWorker:
                     except Exception as e:
                         self.task_queue.trip(self.channel_id, str(e), generation=circuit['generation'])
                         logger.warning(f"[{self.channel_id}] 空闲时登录检查失败: {e}")
+                    finally:
+                        # 失败也遵守检查间隔，避免单账号模式持续发起登录。
+                        self.last_login_check = time.time()
                 continue
             except Exception:
                 logger.exception(f"[{self.channel_id}] 读取调度队列失败，暂停领取任务")
@@ -968,6 +971,26 @@ class VectorizerWorker:
             element.click()
         except Exception:
             element.click(by_js=True)
+
+    def _upload_image(self, input_path):
+        """使用文件控件上传，兼容新版按钮及旧版页面。"""
+        path = str(Path(input_path).resolve())
+        if not Path(path).is_file():
+            raise InvalidTaskInputError('上传图片不存在')
+        file_input = self.page.ele('css:input#FileInput-Field[type=file]', timeout=5)
+        if file_input:
+            # CDP 设置文件会触发 input/change，不重复派发以免重复提交。
+            file_input.input(path)
+            logger.info(f'[{self.channel_id}] 已通过 FileInput-Field 提交图片')
+            return
+        for selector in ('css:.vk-dropzone-button', 'css:.FileInput-click_to_upload',
+                         'DRAG IMAGE HERE TO BEGIN', 'PICK IMAGE TO VECTORIZE'):
+            entry = self.page.ele(selector, timeout=2)
+            if entry and entry.states.has_rect:
+                entry.click.to_upload(path)
+                logger.info(f'[{self.channel_id}] 已通过上传入口 {selector} 提交图片')
+                return
+        raise RetryableBrowserError('Vectorizer upload entry is missing or not visible')
 
     def _snapshot_download_files(self):
         """记录下载目录当前文件状态，用于后续识别新下载文件。"""
@@ -1448,17 +1471,7 @@ class VectorizerWorker:
         self._set_phase(task, TaskPhase.UPLOADING)
         logger.info("上传图片到Vectorizer.ai")
         try:
-            drop_area = self.page.ele('DRAG IMAGE HERE TO BEGIN', timeout=15)
-            if drop_area and drop_area.states.has_rect:
-                drop_area.click.to_upload(task.inputpath)
-            else:
-                upload_button = self.page.ele('PICK IMAGE TO VECTORIZE', timeout=15)
-                if upload_button and upload_button.states.has_rect:
-                    upload_button.click.to_upload(task.inputpath)
-                else:
-                    raise RetryableBrowserError(
-                        'Vectorizer upload entry is missing or not visible'
-                    )
+            self._upload_image(task.inputpath)
 
             self._set_phase(task, TaskPhase.VECTORIZING)
             logger.info("图片已上传，等待处理...")
@@ -1560,10 +1573,7 @@ class VectorizerWorker:
                         logger.warning("🔁 重登后疑似上下文丢失，自动重新访问并上传")
                         self.page.get('https://vectorizer.ai/')
                         time.sleep(2)
-                        drop_area = self.page.ele('DRAG IMAGE HERE TO BEGIN', timeout=10) or self.page.ele('PICK IMAGE TO VECTORIZE', timeout=10)
-                        if not drop_area:
-                            raise Exception("重登后重新上传失败：未找到上传入口")
-                        drop_area.click.to_upload(task.inputpath)
+                        self._upload_image(task.inputpath)
                         logger.info("📤 已自动重新上传，等待处理...")
                         time.sleep(5)
                         download_button = self.page.ele('#App-DownloadLink', timeout=60)
@@ -1608,10 +1618,8 @@ class VectorizerWorker:
                 if not _dl:
                     self.page.get('https://vectorizer.ai/')
                     time.sleep(2)
-                    entry = self.page.ele('DRAG IMAGE HERE TO BEGIN', timeout=10) or self.page.ele('PICK IMAGE TO VECTORIZE', timeout=10)
-                    if entry:
-                        entry.click.to_upload(task.inputpath)
-                        time.sleep(5)
+                    self._upload_image(task.inputpath)
+                    time.sleep(5)
                     _dl = self.page.ele('#App-DownloadLink', timeout=60)
 
                 if not _dl:
@@ -1812,13 +1820,13 @@ class VectorizerProcessor:
 
     def _request_restart(self, worker, reason):
         # 先停止整个账号接单，再让当前浏览器在有界调用返回后退出当前尝试。
-        self.tasks_queue.trip(worker.channel_id, reason)
-        logger.error(f"熔断账号 {worker.account_id}: {reason}")
+        tripped = self.tasks_queue.trip(worker.channel_id, reason)
+        logger.error(f"账号 {worker.account_id} {'已熔断' if tripped else '浏览器恢复'}: {reason}")
         worker.recover_from_stall(reason)
 
     def _finish_task(self, task, code, message, worker):
         """Persist a terminal task result and upload successful output to OSS."""
-        if code != 0 and task.account_failure:
+        if code != 0 and task.account_failure and self.tasks_queue.circuit_enabled:
             self.tasks_queue.trip(worker.channel_id, message, task=task)
             task.retry_count += 1
             task.phase = TaskPhase.QUEUED
