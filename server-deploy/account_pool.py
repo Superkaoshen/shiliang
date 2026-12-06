@@ -27,6 +27,7 @@ class Account:
     sections: list[str]
     ports: list[int]
     settings_section: str
+    cookie: str = ""
 
 
 def load_accounts(parser):
@@ -42,15 +43,21 @@ def load_accounts(parser):
         key = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
         enabled = parser.getboolean(section, "enabled", fallback=True)
         password = parser.get(section, "password", fallback="")
+        cookie = parser.get(section, "cookie", fallback="").strip()
         if key not in groups:
-            groups[key] = Account(account_id, key, email, password, enabled, [], [], section)
+            groups[key] = Account(account_id, key, email, password, enabled, [], [], section, cookie)
         account = groups[key]
         # 优先使用启用通道的配置，保留第一个通道编号作为账号编号。
         if enabled and not account.enabled:
             account.password = password
+            account.cookie = cookie
             account.settings_section = section
         if enabled and account.enabled and password and account.password and password != account.password:
             raise ValueError(f"账号 {account.id} 的多个通道密码不一致，请先编辑统一密码。")
+        if enabled and account.enabled and cookie and account.cookie and cookie != account.cookie:
+            raise ValueError(f"账号 {account.id} 的多个通道 Cookie 不一致，请先编辑统一 Cookie。")
+        if enabled and not account.cookie and cookie:
+            account.cookie = cookie
         account.enabled = account.enabled or enabled
         account.sections.append(section)
         raw_ports = parser.get(section, "browser_ports", fallback="")

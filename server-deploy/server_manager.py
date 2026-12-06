@@ -68,8 +68,8 @@ class Runtime:
 
     def validate(self):
         accounts = [a for a in load_accounts(self.store.read()) if a.enabled]
-        if not accounts or any(not a.email or not a.password for a in accounts):
-            raise ValueError('请先添加并启用至少一个完整账号')
+        if not accounts or any(not (a.password or a.cookie) for a in accounts):
+            raise ValueError('请先为启用账号配置密码或 VK Cookie')
         # 与实际上传复用同一套配置校验，不在管理进程初始化调度器。
         from vectorizer_server import OSSResultStorage
         OSSResultStorage(self.store.read())
@@ -284,7 +284,8 @@ def create_app(runtime, username, password):
         with runtime.lock:
             runtime.require_stopped()
             runtime.store.save_account(data.get('email', ''), data.get('password', ''),
-                                       data.get('id') or None, enabled=bool(data.get('enabled', True)))
+                                       data.get('id') or None, enabled=bool(data.get('enabled', True)),
+                                       cookie=data.get('cookie', ''))
         return jsonify(ok=True)
 
     @app.post('/manage/accounts/<account_id>/<action>')

@@ -436,6 +436,7 @@ class VectorizerChannelConfig:
     export_timeout: int = DEFAULT_EXPORT_TIMEOUT
     account_id: str = ''
     account_key: str = ''
+    cookie: str = ''
 
 class VectorizerWorker:
     """单个Vectorizer账号/浏览器通道"""
@@ -463,6 +464,8 @@ class VectorizerWorker:
         self.browser_port = channel_config.browser_port
         self.email = channel_config.email
         self.password = channel_config.password
+        self.cookie = channel_config.cookie
+        self.cookie_applied = False
         self.temp_folder = channel_config.temp_folder
         self.timeout = channel_config.timeout
         self.task_hang_timeout = channel_config.task_hang_timeout
@@ -508,24 +511,18 @@ class VectorizerWorker:
     def _check_and_ensure_login(self):
         """检查并确保登录状态"""
         try:
-            # A cached login check must never bypass a stale DevTools handle.
             self._ensure_browser()
             current_time = time.time()
-            
-            # 如果距离上次检查时间不到间隔时间，跳过检查
             if current_time - self.last_login_check < self.login_check_interval:
                 return True
-            
+
             logger.info(f"[{self.channel_id}] 检查登录状态...")
-            
-            # 先尝试刷新页面
+            if self.cookie and not self.cookie_applied:
+                self._apply_login_cookie()
             try:
-                logger.info(f"[{self.channel_id}] 刷新Vectorizer.ai页面...")
                 self.page.refresh()
                 time.sleep(2)
-                # 如果刷新后页面异常，重新访问
                 if not self.page.url or 'vectorizer.ai' not in self.page.url:
-                    logger.info(f"[{self.channel_id}] 刷新后页面异常，重新访问...")
                     self.page.get('https://vectorizer.ai/')
                     time.sleep(3)
             except Exception as e:
@@ -538,20 +535,74 @@ class VectorizerWorker:
                     self._reconnect_browser(f"page refresh failed: {e}")
                     self.page.get('https://vectorizer.ai/')
                     time.sleep(3)
-            
-            # 检查是否需要登录
-            create_account_btn = self.page.ele('Create Account', timeout=5)
-            if create_account_btn and create_account_btn.states.has_rect:
+
+            if self._login_form_visible() or self._login_entry_visible():
+                if self.cookie:
+                    logger.error(f"[{self.channel_id}] VK Cookie 已注入，但官网仍显示未登录，请检查 Cookie 是否有效")
+                    return False
                 logger.info(f"[{self.channel_id}] 检测到需要登录，开始自动登录...")
                 return self._perform_login()
-            else:
-                logger.info(f"[{self.channel_id}] 已登录状态正常")
-                self.last_login_check = current_time
-                return True
+
+            logger.info(f"[{self.channel_id}] 已登录状态正常")
+            self.last_login_check = current_time
+            return True
                 
         except Exception as e:
             logger.error(f"[{self.channel_id}] 登录状态检查失败: {e}")
             return False
+
+    def _apply_login_cookie(self):
+        """将账号管理页提供的 VK Cookie 写入 Vectorizer.ai 浏览器会话。"""
+        pairs = []
+        for item in self.cookie.split(';'):
+            name, separator, value = item.strip().partition('=')
+            if not separator or not name or not value:
+                raise ValueError('VK Cookie 格式无效，请使用 VK=值')
+            pairs.append((name.strip(), value.strip()))
+
+        for name, value in pairs:
+            result = self.page.run_cdp(
+                'Network.setCookie',
+                name=name,
+                value=value,
+                url='https://vectorizer.ai/',
+                path='/',
+                secure=True,
+            )
+            if not result or not result.get('success'):
+                raise RuntimeError(f'浏览器拒绝设置 {name} Cookie')
+        self.cookie_applied = True
+        logger.info(f"[{self.channel_id}] 已注入 VK Cookie，刷新页面检查登录状态")
+
+    def _login_form_visible(self):
+        return self._login_form_context() is not None
+
+    def _login_form_context(self):
+        contexts = [self.page]
+        for index, iframe in enumerate(self.page.eles('tag:iframe')):
+            try:
+                if not iframe.states.has_rect:
+                    continue
+                frame = self.page.get_frame(index, timeout=1)
+                if frame:
+                    contexts.append(frame)
+            except Exception as exc:
+                logger.debug(f"[{self.channel_id}] 登录弹窗 frame {index} 暂不可用: {exc}")
+
+        for context in contexts:
+            email_input = context.ele('#login_email', timeout=1)
+            password_input = context.ele('#login_password', timeout=1)
+            if (email_input and password_input
+                    and email_input.states.has_rect and password_input.states.has_rect):
+                return context, email_input, password_input
+        return None
+
+    def _login_entry_visible(self):
+        for selector in ('css:a[href*="signon"]', 'Log in', 'Log In'):
+            element = self.page.ele(selector, timeout=1)
+            if element and element.states.has_rect:
+                return True
+        return False
     
     def _perform_login(self):
         """执行登录操作"""
@@ -560,55 +611,53 @@ class VectorizerWorker:
                 logger.error(f"[{self.channel_id}] 未配置账号或密码")
                 return False
 
-            # 点击登录按钮
-            login_btn = self.page.ele('Log In', timeout=5)
-            if not login_btn or not login_btn.states.has_rect:
-                logger.error(f"[{self.channel_id}] 找不到登录按钮")
+            form = self._login_form_context()
+            if not form:
+                login_entry = next((
+                    element for selector in ('css:a[href*="signon"]', 'Log in', 'Log In')
+                    if (element := self.page.ele(selector, timeout=1))
+                    and element.states.has_rect
+                ), None)
+                if not login_entry:
+                    logger.error(f"[{self.channel_id}] 找不到 Vectorizer.ai 登录入口")
+                    return False
+                logger.info(f"[{self.channel_id}] 点击首页顶部登录入口，等待登录弹窗...")
+                login_entry.click()
+
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    form = self._login_form_context()
+                    if form:
+                        break
+                    time.sleep(0.5)
+
+            if not form:
+                logger.error(f"[{self.channel_id}] 登录页面未出现邮箱和密码输入框")
                 return False
-            
-            login_btn.click()
-            time.sleep(3)
-            
-            # 获取登录iframe
-            iframe = self.page.get_frame(1, timeout=15)
-            if not iframe:
-                logger.error(f"[{self.channel_id}] 找不到登录iframe")
-                return False
-            
-            # 填写登录信息
-            email_input = iframe.ele('#login_email', timeout=10)
-            password_input = iframe.ele('#login_password', timeout=10)
-            
-            if not email_input or not password_input:
-                logger.error(f"[{self.channel_id}] 找不到登录输入框")
-                return False
+
+            form_context, email_input, password_input = form
             
             email_input.clear()
             email_input.input(self.email)
-            time.sleep(1)
-            
             password_input.clear()
             password_input.input(self.password)
-            time.sleep(1)
-            
-            # 点击登录
-            login_submit = iframe.ele('text:Log In »', timeout=10)
+
+            login_submit = form_context.ele('css:form#login-form button', timeout=5)
             if not login_submit or not login_submit.states.has_rect:
-                logger.error(f"[{self.channel_id}] 找不到登录提交按钮")
+                logger.error(f"[{self.channel_id}] 找不到登录表单提交按钮")
                 return False
-            
             login_submit.click()
-            time.sleep(5)
-            
-            # 验证登录结果
-            create_account_check = self.page.ele('Create Account', timeout=5)
-            if create_account_check and create_account_check.states.has_rect:
-                logger.error(f"[{self.channel_id}] 登录失败，仍显示未登录状态")
-                return False
-            else:
-                logger.info(f"[{self.channel_id}] 登录成功！")
-                self.last_login_check = time.time()
-                return True
+
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                time.sleep(1)
+                if not self._login_form_visible():
+                    self.last_login_check = time.time()
+                    logger.info(f"[{self.channel_id}] 登录成功！")
+                    return True
+
+            logger.error(f"[{self.channel_id}] 登录提交后登录弹窗仍未关闭")
+            return False
                 
         except Exception as e:
             logger.error(f"[{self.channel_id}] 执行登录失败: {e}")
@@ -1753,6 +1802,7 @@ class VectorizerProcessor:
                 channels.append(VectorizerChannelConfig(
                     channel_id=channel_id, account_id=account.id, account_key=account.key,
                     browser_port=port, email=account.email, password=account.password,
+                    cookie=account.cookie,
                     temp_folder=os.path.join(self.temp_folder, self._safe_path_name(channel_id)),
                     timeout=self.config.getint(section, 'timeout', fallback=self.timeout),
                     login_check_interval=self.config.getint(section, 'login_check_interval',

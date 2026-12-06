@@ -128,7 +128,8 @@ class ConfigStore:
         health = AccountHealth(health_path).snapshot() if health_path.exists() else {}
         return [{"id": a.id, "key": a.key, "email": a.email, "enabled": a.enabled,
                  "port": a.ports[0], "ports": a.ports, "browser_count": BROWSERS_PER_ACCOUNT,
-                 "password_set": bool(a.password), "circuit_open": circuit_enabled and bool(health.get(a.key, {}).get("is_open")),
+                 "password_set": bool(a.password), "cookie_set": bool(a.cookie),
+                 "circuit_open": circuit_enabled and bool(health.get(a.key, {}).get("is_open")),
                  "circuit_reason": health.get(a.key, {}).get("reason", "") if circuit_enabled else ""}
                 for a in accounts]
 
@@ -138,12 +139,17 @@ class ConfigStore:
             raise ValueError("账号不存在。")
         AccountHealth(self.root / "account_health.sqlite3").reset(account.key)
 
-    def save_account(self, email, password="", account_id=None, enabled=True, port=None):
+    def save_account(self, email, password="", account_id=None, enabled=True, port=None, cookie=""):
         email = email.strip()
-        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        cookie = cookie.strip()
+        if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
             raise ValueError("请输入有效邮箱地址。")
-        if any(c in password for c in "\r\n\x00"):
-            raise ValueError("密码不能包含换行或空字符。")
+        if any(c in password or c in cookie for c in "\r\n\x00"):
+            raise ValueError("密码和 Cookie 不能包含换行或空字符。")
+        if cookie and not re.fullmatch(r"VK=[^;\s]+(?:;\s*[^=;\s]+=[^;\s]+)*", cookie):
+            raise ValueError("Cookie 格式应为 VK=值，可选用分号追加其他 Cookie。")
+        if not email and not cookie:
+            raise ValueError("请填写邮箱或 VK Cookie。")
         with self.lock:
             parser = self.read()
             accounts = load_accounts(parser)
@@ -156,13 +162,13 @@ class ConfigStore:
                 account_id = f"account_{number}"
             elif existing is None:
                 raise ValueError("账号已不存在，请刷新列表。")
-            if any(a.email.casefold() == email.casefold() and a.id != account_id for a in accounts):
+            if email and any(a.email.casefold() == email.casefold() and a.id != account_id for a in accounts):
                 raise ValueError("该邮箱已经存在；每个账号会自动提供 3 个浏览器，无需重复添加。")
             section = existing.sections[0] if existing else "channel:" + account_id
-            if existing is None and not password:
-                raise ValueError("新账号需要填写密码。")
+            if existing is None and not (password or cookie):
+                raise ValueError("新账号需要填写密码或 VK Cookie。")
             used = {p for a in accounts if a.id != account_id for p in a.ports} | RESERVED_PORTS
-            identity_changed = existing is not None and existing.email.casefold() != email.casefold()
+            identity_changed = existing is not None and email and existing.email.casefold() != email.casefold()
             if identity_changed:
                 # 换邮箱时使用全新浏览器资料，避免误用上一个邮箱的登录会话。
                 used.update(existing.ports)
@@ -185,13 +191,16 @@ class ConfigStore:
             if not parser.has_section(section):
                 parser.add_section(section)
             for member in existing.sections if existing else [section]:
-                parser.set(member, "email", email)
+                if email:
+                    parser.set(member, "email", email)
                 parser.set(member, "enabled", str(bool(enabled)).lower())
                 # 多个旧通道只在首节记录完整端口列表。
                 parser.remove_option(member, "browser_ports")
                 parser.set(member, "browser_port", str(ports[0]))
                 if password:
                     parser.set(member, "password", password)
+                if cookie:
+                    parser.set(member, "cookie", cookie)
             parser.set(section, "browser_ports", ",".join(map(str, ports)))
             load_accounts(parser)  # 写盘前完整校验，防止破坏另一个账号的布局。
             self.write(parser)
@@ -209,7 +218,7 @@ class ConfigStore:
                     parser.set(other.sections[0], "browser_ports", ",".join(map(str, other.ports)))
             for section in account.sections:
                 if section == "settings":
-                    for key in ("email", "password", "browser_port", "browser_ports"):
+                    for key in ("email", "password", "cookie", "browser_port", "browser_ports"):
                         parser.remove_option(section, key)
                 else:
                     parser.remove_section(section)

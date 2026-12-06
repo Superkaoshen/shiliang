@@ -52,6 +52,43 @@ class ServerTests(unittest.TestCase):
         self.assertNotIn('account-secret', status.text)
         self.assertNotIn(self.key, status.text)
 
+    def test_cookie_only_account_is_saved_without_exposing_cookie(self):
+        cookie = 'VK=private-session-value'
+        result = self.post('/manage/accounts', {'cookie': cookie})
+        self.assertEqual(result.status_code, 200)
+        account = self.runtime.store.accounts()[0]
+        self.assertTrue(account['cookie_set'])
+        self.assertEqual(account['email'], '')
+        self.assertEqual(self.runtime.store.read().get('channel:account_1', 'cookie'), cookie)
+        status = self.client.get('/manage/status', headers=self.headers)
+        self.assertNotIn(cookie, status.text)
+
+    def test_invalid_cookie_format_is_rejected(self):
+        result = self.post('/manage/accounts', {'cookie': 'session=not-a-vk-cookie'})
+        self.assertEqual(result.status_code, 400)
+        self.assertEqual(self.runtime.store.accounts(), [])
+
+    def test_cookie_injection_sets_site_cookie_and_marks_it_applied(self):
+        worker = object.__new__(LinuxWorker)
+        worker.channel_id = 'cookie-test'
+        worker.cookie = 'VK=private-session-value; other=second-value'
+        worker.cookie_applied = False
+        worker.page = Mock()
+        worker.page.run_cdp.return_value = {'success': True}
+
+        worker._apply_login_cookie()
+
+        self.assertEqual(worker.page.run_cdp.call_count, 2)
+        self.assertEqual(worker.page.run_cdp.call_args_list[0].args[0], 'Network.setCookie')
+        self.assertEqual(worker.page.run_cdp.call_args_list[0].kwargs['name'], 'VK')
+        self.assertEqual(worker.page.run_cdp.call_args_list[0].kwargs['value'], 'private-session-value')
+        self.assertEqual(worker.page.run_cdp.call_args_list[0].kwargs['url'], 'https://vectorizer.ai/')
+        self.assertTrue(worker.cookie_applied)
+
+    def test_runtime_validation_accepts_cookie_only_account(self):
+        self.runtime.store.save_account('', account_id=None, enabled=True, cookie='VK=session-value')
+        self.runtime.validate()
+
     def test_duplicate_account_is_rejected(self):
         self.add_account()
         result = self.post('/manage/accounts', {'email': 'A@example.com', 'password': 'new'})
