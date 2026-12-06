@@ -34,7 +34,9 @@ bash setup.sh
 docker compose up -d --build
 ```
 
-初始化脚本会生成管理密码和 API 密钥。默认管理入口为服务器本机 `127.0.0.1:8080`；访问方式、账号配置、OSS 和 HTTPS 部署见 [服务器部署说明](server-deploy/部署说明.md)。
+初始化脚本会生成管理密码和 API 密钥。默认管理入口为服务器本机 `127.0.0.1:8080`；客户部署步骤见 [服务器部署指南](server-deploy/部署说明.md)，业务系统接口见 [API 调用说明](server-deploy/API调用说明.md)，Codex 部署提示词见 [Codex 部署提示词](server-deploy/Codex部署提示词.md)。
+
+生成客户部署 ZIP：在项目根目录运行 `python build_server_bundle.py`。输出为 `Vectorizer服务器部署包.zip`，只包含服务器运行所需源码、模板、部署文档、API 文档和 Codex 提示词，不包含 `.env`、`data/`、Windows 账号配置或浏览器资料。
 
 ### GitHub Actions 构建
 

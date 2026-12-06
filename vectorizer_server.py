@@ -300,7 +300,7 @@ class OSSResultStorage:
             for host in config.get(
                 'oss',
                 'allowed_input_hosts',
-                fallback='oss.mihuifang.com,oss-cn-guangzhou.aliyuncs.com,oss.huitujiang.com',
+                fallback='',
             ).split(',')
             if host.strip()
         }

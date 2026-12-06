@@ -2,17 +2,17 @@
 
 ## 部署位置与网络入口
 
-服务器部署目录为 `/www1/vectorizer-server`。Compose 默认只监听服务器本机的 `127.0.0.1:8080`，不会直接开放到公网。
+当前部署目录为 `/www1/vectorizer-server`。服务器的 Compose 端口绑定为 `0.0.0.0:8080`，可通过 `http://23.140.4.211:8080` 访问管理页和 API。
 
-服务器管理页和 API 共用 `8080` 端口。服务器本机上的业务服务可以调用 `http://127.0.0.1:8080`。从自己的电脑管理时，先建立 SSH 转发：
+服务器本机上的业务服务可以调用 `http://127.0.0.1:8080`。需要 SSH 加密转发时，在本机执行：
 
 ```powershell
-ssh -N -L 18080:127.0.0.1:8080 -p 21962 root@23.140.4.211
+ssh -N -L 18080:127.0.0.1:8080 -p <SSH端口> <SSH用户>@<服务器地址>
 ```
 
-保持 SSH 窗口打开，在本机浏览器访问 `http://127.0.0.1:18080`。管理员用户名默认为 `admin`，初始密码由首次运行 `bash setup.sh` 时生成并显示。管理员密码、API 密钥和其他部署变量保存在服务器的 `/www1/vectorizer-server/.env`，该文件权限为 `600`。
+保持 SSH 窗口打开，在本机浏览器访问 `http://127.0.0.1:18080`。管理员用户名默认为 `admin`，初始密码由首次运行 `bash setup.sh` 时生成并显示。管理员密码、API 密钥和其他部署变量保存在部署目录的 `.env`，该文件权限为 `600`。
 
-需要从服务器外部提供业务 API 时，应通过 HTTPS 反向代理或 Cloudflare Tunnel 转发到 `vectorizer:8080`（同一 Docker 网络）或服务器本机的 `127.0.0.1:8080`。不要把明文 HTTP 管理页和 API 密钥直接暴露到公网。
+当前直接公网入口使用明文 HTTP。API Key 只应配置在可信后端。正式业务流量建议放在 HTTPS 反向代理或 Cloudflare Tunnel 后面，再转发到 `vectorizer:8080`（同一 Docker 网络）或服务器本机的 `127.0.0.1:8080`。
 
 ## 账号和 Cookie 登录
 
@@ -21,7 +21,7 @@ ssh -N -L 18080:127.0.0.1:8080 -p 21962 root@23.140.4.211
 3. 保存账号，然后点击“启动 / 恢复接单”。启动后服务把 Cookie 写入该账号的三个独立 Chromium 浏览器，并刷新 Vectorizer.ai 检查登录状态。
 4. 如果账号仍显示未登录或熔断，更新 Cookie 后解除熔断并重新启动服务。Cookie 失效、过期或官网要求额外验证时，需要换用有效 Cookie，并在远程浏览器中完成人工验证。
 
-账号 Cookie 以明文保存在服务器 `/www1/vectorizer-server/data/config.ini`，目录只供服务器管理员访问。请像保存密码一样保护它，不要放进代码仓库、命令历史或公开文档。
+账号 Cookie 以明文保存在服务器部署目录的 `data/config.ini`，目录只供服务器管理员访问。请像保存密码一样保护它，不要放进代码仓库、命令历史或公开文档。
 
 ## API 认证
 
@@ -34,7 +34,7 @@ Authorization: Bearer <API_KEY>
 在服务器上读取 API 密钥时可以执行：
 
 ```bash
-cd /www1/vectorizer-server
+cd <部署目录>
 grep '^API_KEY=' .env
 ```
 
@@ -97,7 +97,7 @@ curl -fS "http://127.0.0.1:8080/get_image?taskid=$TASK_ID" \
 ## 运维命令
 
 ```bash
-cd /www1/vectorizer-server
+cd <部署目录>
 docker compose ps
 docker compose logs --tail=100 vectorizer
 docker compose restart vectorizer

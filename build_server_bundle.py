@@ -2,19 +2,17 @@
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import zipfile
 
 root = Path(__file__).resolve().parent
+# Server files intentionally diverge from the desktop implementation.
 source = root / 'server-deploy'
-for name in ('vectorizer_server.py', 'account_pool.py', 'manager_core.py'):
-    shutil.copy2(root / name, source / name)
 
 names = [
     'Dockerfile', 'compose.yaml', '.dockerignore', '.env.example', 'config.example.ini',
     'requirements.txt', 'entrypoint.sh', 'run.sh', 'setup.sh', 'nginx.conf',
     'server_manager.py', 'server_api.py', 'vectorizer_server.py', 'account_pool.py', 'manager_core.py',
-    'templates/index.html', 'tests/test_server.py', '部署说明.md', 'verification.json',
+    'templates/index.html', 'tests/test_server.py', '部署说明.md', 'API调用说明.md', 'Codex部署提示词.md',
 ]
 archive = root / 'Vectorizer服务器部署包.zip'
 manifest = {}

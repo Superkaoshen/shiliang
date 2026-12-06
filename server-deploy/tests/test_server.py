@@ -144,7 +144,7 @@ class ServerTests(unittest.TestCase):
 
     def test_private_oss_configuration_preserves_secrets_without_echoing(self):
         data = {'enabled': True, 'endpoint': 'https://oss-cn-guangzhou.aliyuncs.com', 'bucket_name': 'test-bucket',
-                'public_base_url': '', 'signed_url_expiration': 3600, 'allowed_input_hosts': 'oss.huitujiang.com',
+                'public_base_url': '', 'signed_url_expiration': 3600, 'allowed_input_hosts': 'assets.example.com',
                 'access_key_id': 'test-access', 'access_key_secret': 'test-storage-secret'}
         self.assertEqual(self.post('/manage/oss', data).status_code, 200)
         data.update(access_key_id='', access_key_secret='')

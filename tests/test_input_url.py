@@ -14,7 +14,7 @@ from PIL import Image
 import vectorizer_server as server
 
 
-INPUT_URL = 'https://oss.huitujiang.com/stream-image/d3a09810-7538-4917-8cc8-9a1b60ee7f7d/_apmeGFnKo1FUvU3DjyGZ.jpg'
+INPUT_URL = 'https://assets.example.com/images/sample.jpg'
 
 
 class InputURLTests(unittest.TestCase):
@@ -37,7 +37,9 @@ class InputURLTests(unittest.TestCase):
         self.addCleanup(processor_patch.stop)
         self.client = server.app.test_client()
 
-    def test_huitujiang_image_reaches_task_queue_with_default_config(self):
+    def test_approved_image_reaches_task_queue_with_explicit_allowlist(self):
+        self.config['oss'] = {'allowed_input_hosts': 'assets.example.com'}
+        self.processor.result_storage = server.OSSResultStorage(self.config)
         stream = io.BytesIO()
         Image.new('RGB', (2, 2), 'white').save(stream, format='JPEG')
         contents = stream.getvalue()
@@ -60,8 +62,8 @@ class InputURLTests(unittest.TestCase):
     def test_unapproved_or_deceptive_hosts_are_rejected_before_network_access(self):
         for url in (
             'https://unapproved.example/image.jpg',
-            'https://oss.huitujiang.com.evil.example/image.jpg',
-            'https://oss.huitujiang.com@evil.example/image.jpg',
+            'https://assets.example.com.evil.example/image.jpg',
+            'https://assets.example.com@evil.example/image.jpg',
         ):
             with self.subTest(url=url), patch.object(server.requests, 'get') as download:
                 result = self.client.post('/add_task', json={'input_url': url})

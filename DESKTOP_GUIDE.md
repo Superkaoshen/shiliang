@@ -2,8 +2,6 @@
 
 双击本目录的 **Vectorizer管理中心.exe** 即可打开。无需安装 Python，也无需先运行 BAT 或网页管理服务。适用于 Windows 10/11 64 位。
 
-**本次会话已录入的配置**：你在先打开的验证窗口中添加了账号并启动了 API，这份数据在 `.manager-qa` 目录。该目录也提供了同版本的 **Vectorizer管理中心.exe**；从这里打开可沿用刚才的账号及运行进程。切换前关闭旧窗口，选择“否：保留后台运行”，再打开此 exe。项目根目录的 exe 仍读取原有六通道 config.ini，两份配置不会互相覆盖。
-
 ## 三步使用
 
 1. **账号管理**：新增账号只需填写邮箱、密码，自动分配 3 个浏览器及独立端口。旧配置中同邮箱的三个通道自动合并显示，无需重复添加。
@@ -25,17 +23,13 @@
 
 ## 图片 URL 支持
 
-默认支持 `oss.huitujiang.com`、`oss.mihuifang.com` 和 `oss-cn-guangzhou.aliyuncs.com`。配置了 `oss.allowed_input_hosts` 时以该列表为准；OSS 公网域名及 Endpoint 也会纳入允许范围。
-
-本次已补充实际使用的 `.manager-qa/config.ini` 白名单，原配置留有备份。`https://oss.huitujiang.com/stream-image/…/*.jpg` 可以通过 `POST /add_task` 的 `input_url` 提交；无需打开 OSS 结果上传选项。已失败的请求需要重新提交。
+图片 URL 的主机名必须出现在 `oss.allowed_input_hosts` 白名单中。可在配置中填写客户自己的对象存储域名；已配置的 OSS 公网域名和 Endpoint 也会加入允许范围。
 
 ## Cloudflare
 
 - **临时地址**：默认模式，不需要 Cloudflare 账号。点击启动后自动获得 `https://…trycloudflare.com` 地址；重启可能改变地址，适合试用。
 - **固定域名 · Token**：在 Cloudflare 控制台创建隧道，复制 Token 本身到管理器。在控制台将域名的 Service 设置为 `http://127.0.0.1:7090`；填写域名仅用于界面展示，不会替你修改远端配置。
 - **固定域名 · 凭据文件**：填写 Tunnel ID、凭据 JSON 路径和域名，也可导入已有 YAML。初次配置可点击“同步 DNS 路由”，该操作需要已存在的 Cloudflare 登录证书。
-
-管理器为隧道生成独立配置，不覆盖用户目录下的 `.cloudflared/config.yml`。原项目附带的 `cloudflared.exe` 是不完整文件（约 8 MB，文件头声明的内容至少约 51 MB），会报 WinError 193“不是有效的 Win32 应用程序”。已备份为 `cloudflared.exe.invalid.bak`，并在项目根目录和 `.manager-qa` 中换成官方 **2026.9.3 Windows amd64** 版本。新管理器 exe 内也包含该官方版本。
 
 Cloudflare 的“已连接”来自其本机 `/ready` 健康检查，表示已连接 Cloudflare 网络。固定域名的 DNS、远端路由是否正确还需实际访问验证。
 

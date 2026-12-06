@@ -10,6 +10,8 @@ class LoginFlowTests(unittest.TestCase):
         self.worker.channel_id = 'login-test'
         self.worker.email = 'person@example.com'
         self.worker.password = 'test-password'
+        self.worker.cookie = ''
+        self.worker.cookie_applied = False
         self.worker.last_login_check = 0
         self.worker.page = Mock()
         self.worker.page.eles.return_value = []
